@@ -3,7 +3,6 @@
 # the installed 'scanorama' package with this file (scanorama.py).
 import sys as _sys
 import os as _os
-import argparse
 _this_dir = _os.path.dirname(_os.path.abspath(__file__))
 _sys.path = [p for p in _sys.path if _os.path.abspath(p) != _this_dir and p != ""]
 
@@ -15,7 +14,7 @@ embeddings in the same TSV layout as the input.
 
 Output
 ------
-File: {output_dir}/{name}_corrected.tsv
+corrected_tsv: the path given as --output corrected_tsv=PATH (omnibenchmark api 0.8)
 
 Tab-separated, with header row:
   cell_id  corrected_dim1  corrected_dim2  ...
@@ -30,31 +29,34 @@ import numpy as np
 import polars as pl
 import scanorama as scanorama_lib
 
-sys.path.insert(0, str(Path(__file__).parent / "src"))
-from common import cli
+from obkit import cli
+
+sys.path.insert(0, str(Path(__file__).parent / "src"))  # module-local writers
 from writers import Embedding, write_embeddings  # noqa: E402
 
 
 def parse_args():
-    # src/common/cli injects the shared contract (base args + the
-    # `INTG8` stage I/O from common/schema). This module's method params are
-    # hand-rolled below, so the whole CLI stays visible here.
-    p = argparse.ArgumentParser(description="INTG8 module (scanorama)")
-    cli.add_base_args(p)               # --output_dir, --name
-    cli.add_stage_args(p, "INTG8")  # --normalized_selected_h5
-    p.add_argument("--knn", type=int, required=True, help="Number of KNNs")
-    p.add_argument("--sigma", type=float, required=True, help="sigma parameter")
-    return p.parse_args()
+    # Inputs from the INTG8 stage schema; only embedding_tsv, rawdata_h5ad and
+    # properties_info are read (loadings_tsv and normalized_selected_h5 are passed
+    # by the stage but unused here). Params have no defaults: the plan passes both.
+    #   knn    neighbours per cell when matching across batches
+    #   sigma  Gaussian kernel width for smoothing the correction vectors
+    return (
+        cli.schema("src/common/schema/INTG8.json")
+        .params(knn=int, sigma=float)
+        .outputs("corrected_tsv")
+        .parse()
+    )
 
 
 def main() -> None:
     args = parse_args()
     print(f"Full command: {' '.join(sys.argv)}")
-    for k in ("output_dir", "name", "embedding_tsv", "rawdata_h5ad", "properties_info",
-              "knn", "sigma"):
-        print(f"  {k}: {getattr(args, k)}")
-
-    Path(args.output_dir).mkdir(parents=True, exist_ok=True)
+    for k, v in vars(args).items():
+        if k != "outputs":
+            print(f"  {k}: {v}")
+    for oid, path in args.outputs.items():
+        print(f"  output {oid}: {path}")
 
     # read properties.info to get batch variable
     import yaml
@@ -116,7 +118,7 @@ def main() -> None:
         row_ids=row_ids,
         col_names=[f"corrected_dim{i + 1}" for i in range(corrected.shape[1])],
     )
-    out = Path(args.output_dir) / f"{args.name}_corrected.tsv"
+    out = args.outputs["corrected_tsv"]
     write_embeddings(out_emb, out)
     print(f"  wrote: {out}")
 
