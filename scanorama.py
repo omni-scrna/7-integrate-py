@@ -38,12 +38,13 @@ from writers import Embedding, write_embeddings  # noqa: E402
 def parse_args():
     # Inputs from the INTG8 stage schema; only embedding_tsv, rawdata_h5ad and
     # properties_info are read (loadings_tsv and normalized_selected_h5 are passed
-    # by the stage but unused here). Params have no defaults: the plan passes both.
-    #   knn    neighbours per cell when matching across batches
-    #   sigma  Gaussian kernel width for smoothing the correction vectors
+    # by the stage but unused here). Params have no defaults: the plan passes all three.
+    #   n_neighbors  neighbours per cell when matching across batches (scanorama's knn)
+    #   sigma        Gaussian kernel width for smoothing the correction vectors
+    #   random_seed  scanorama's seed (numpy + random), for its approximate matching
     return (
         cli.schema("src/common/schema/INTG8.json")
-        .params(knn=int, sigma=float)
+        .params(n_neighbors=int, sigma=float, random_seed=int)
         .outputs("corrected_tsv")
         .parse()
     )
@@ -103,8 +104,9 @@ def main() -> None:
 
     integrated, _ = scanorama_lib.integrate(
         embeddings, genes_per_batch,
-        knn=args.knn,
+        knn=args.n_neighbors,
         sigma=args.sigma,
+        seed=args.random_seed,
     )
 
     # reassemble in original cell order
